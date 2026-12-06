@@ -119,7 +119,7 @@ export function toggleWrap(
   };
 }
 
-function insideFence(value: string, lineStart: number): boolean {
+export function insideFence(value: string, lineStart: number): boolean {
   let open = false;
   for (const line of value.slice(0, lineStart).split('\n')) {
     if (FENCE.test(line)) open = !open;

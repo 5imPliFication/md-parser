@@ -211,7 +211,8 @@
         </div>
         <label class="sr-only" for="editor">Markdown source</label>
         <p id="editor-help" class="sr-only">
-          Tab indents and Shift+Tab outdents. Press Escape, then Tab, to move focus out of the
+          Type / to insert a heading, table, code block or other element. Tab indents and
+          Shift+Tab outdents. Press Escape, then Tab, to move focus out of the
           editor. Ctrl+B bold, Ctrl+I italic, Ctrl+S downloads the Markdown file.
         </p>
         <div class="editor-shell">
@@ -223,9 +224,10 @@
             spellcheck="false"
             autocomplete="off"
             autocapitalize="off"
-            placeholder="Type or paste Markdown here…"
+            placeholder="Type or paste Markdown here… (/ to insert)"
           ></textarea>
         </div>
+        <ul id="slash-menu" class="slash-menu" role="listbox" aria-label="Insert" hidden></ul>
         <div class="pane-footer">
           <span id="stats" class="stats">0 words · 0 chars · ~0 B · 0 lines · 0 min read</span>
           <span class="hint">Open or drop a .md file</span>
