@@ -13,6 +13,8 @@ import { registerSW } from 'virtual:pwa-register';
 import { SAMPLE_MARKDOWN } from './data/sample';
 import type { Edit } from './lib/editing';
 import { continueList, indent, outdent, setTaskChecked, toggleWrap } from './lib/editing';
+import type { SlashCommand, SlashQuery } from './lib/slash';
+import { applySlashCommand, filterCommands, findSlashQuery } from './lib/slash';
 import { FILE_ACCEPT, checkFile, looksBinary } from './lib/files';
 
 const DRAFT_KEY = 'md-parser-draft';
@@ -49,6 +51,7 @@ function required<T extends Element>(selector: string): T {
 }
 
 const editor = required<HTMLTextAreaElement>('#editor');
+const slashMenu = required<HTMLUListElement>('#slash-menu');
 const lineNumbers = required<HTMLElement>('#line-numbers');
 const preview = required<HTMLElement>('#preview');
 const htmlOutput = required<HTMLElement>('#html-output');
@@ -1111,12 +1114,209 @@ function applyEdit(edit: Edit): void {
   editor.setSelectionRange(edit.selectionStart, edit.selectionEnd);
 }
 
+// ---- Slash command menu ------------------------------------------------
+
+interface SlashState {
+  query: SlashQuery;
+  items: SlashCommand[];
+  active: number;
+}
+
+let slash: SlashState | null = null;
+// Escape dismisses the menu for the slash at this offset until a new one is typed.
+let slashDismissedAt = -1;
+
+/** Viewport position of the caret at `index`, via a mirror of the textarea. */
+function caretRect(index: number): { left: number; top: number; height: number } {
+  const style = getComputedStyle(editor);
+  const mirror = document.createElement('div');
+  const props = [
+    'boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+    'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight',
+    'tabSize', 'textIndent', 'textTransform', 'whiteSpace', 'overflowWrap', 'wordBreak',
+  ] as const;
+  for (const prop of props) mirror.style[prop] = style[prop];
+  Object.assign(mirror.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    top: '0',
+    left: '-9999px',
+    overflow: 'hidden',
+    borderStyle: 'solid',
+  });
+  // Match the textarea's content width when it shows a vertical scrollbar.
+  mirror.style.width = `${editor.clientWidth + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)}px`;
+
+  mirror.textContent = editor.value.slice(0, index);
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.append(marker);
+  document.body.append(mirror);
+
+  const box = editor.getBoundingClientRect();
+  const rect = {
+    left: box.left + marker.offsetLeft - editor.scrollLeft,
+    top: box.top + marker.offsetTop - editor.scrollTop,
+    height: parseFloat(style.lineHeight) || marker.offsetHeight,
+  };
+  mirror.remove();
+  return rect;
+}
+
+function closeSlashMenu(): void {
+  if (!slash) return;
+  slash = null;
+  slashMenu.hidden = true;
+  slashMenu.replaceChildren();
+  editor.removeAttribute('aria-activedescendant');
+  editor.setAttribute('aria-expanded', 'false');
+}
+
+function renderSlashMenu(): void {
+  if (!slash) return;
+  const { items, active } = slash;
+
+  slashMenu.replaceChildren(
+    ...items.map((item, i) => {
+      const li = document.createElement('li');
+      li.id = `slash-item-${item.id}`;
+      li.className = 'slash-item';
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === active));
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      const hint = document.createElement('span');
+      hint.className = 'slash-hint';
+      hint.textContent = item.hint;
+      li.append(label, hint);
+      li.addEventListener('mousedown', (event) => event.preventDefault());
+      li.addEventListener('click', () => runSlashCommand(item));
+      li.addEventListener('mousemove', () => {
+        if (slash && slash.active !== i) {
+          slash.active = i;
+          renderSlashMenu();
+        }
+      });
+      return li;
+    }),
+  );
+
+  const current = items[active];
+  if (current) editor.setAttribute('aria-activedescendant', `slash-item-${current.id}`);
+  slashMenu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+
+function positionSlashMenu(): void {
+  if (!slash) return;
+  const caret = caretRect(slash.query.start);
+  const box = editor.getBoundingClientRect();
+
+  // Hide when the caret scrolls out of the editor.
+  if (caret.top < box.top || caret.top + caret.height > box.bottom) {
+    slashMenu.style.visibility = 'hidden';
+    return;
+  }
+  slashMenu.style.visibility = '';
+
+  const { offsetWidth: width, offsetHeight: height } = slashMenu;
+  const below = caret.top + caret.height + 4;
+  const top =
+    below + height > window.innerHeight - 8 && caret.top - height - 4 > 8
+      ? caret.top - height - 4
+      : below;
+  const left = Math.max(8, Math.min(caret.left, window.innerWidth - width - 8));
+  slashMenu.style.top = `${top}px`;
+  slashMenu.style.left = `${left}px`;
+}
+
+/** Opens, filters or closes the menu to match what's typed at the caret. */
+function updateSlashMenu(): void {
+  const { value, selectionStart, selectionEnd } = editor;
+  const query =
+    selectionStart === selectionEnd && document.activeElement === editor
+      ? findSlashQuery(value, selectionStart)
+      : null;
+
+  if (!query) slashDismissedAt = -1;
+  const items = query && query.start !== slashDismissedAt
+    ? filterCommands(query.query, query.lineStart)
+    : [];
+
+  if (!query || items.length === 0) {
+    closeSlashMenu();
+    return;
+  }
+
+  const previous = slash?.items[slash.active];
+  const kept = previous ? items.indexOf(previous) : -1;
+  slash = { query, items, active: slash?.query.query === query.query && kept >= 0 ? kept : 0 };
+  slashMenu.hidden = false;
+  editor.setAttribute('aria-expanded', 'true');
+  renderSlashMenu();
+  positionSlashMenu();
+}
+
+function runSlashCommand(command: SlashCommand): void {
+  if (!slash) return;
+  const { start } = slash.query;
+  closeSlashMenu();
+  applyEdit(applySlashCommand(editor.value, start, editor.selectionStart, command));
+  editor.focus();
+}
+
+/** Keyboard handling while the menu is open; returns true when consumed. */
+function handleSlashKey(event: KeyboardEvent): boolean {
+  if (!slash || event.ctrlKey || event.metaKey || event.altKey) return false;
+  const count = slash.items.length;
+
+  switch (event.key) {
+    case 'ArrowDown':
+    case 'ArrowUp':
+      slash.active = (slash.active + (event.key === 'ArrowDown' ? 1 : -1) + count) % count;
+      renderSlashMenu();
+      return true;
+    case 'Enter':
+    case 'Tab': {
+      const command = slash.items[slash.active];
+      if (command) runSlashCommand(command);
+      return true;
+    }
+    case 'Escape':
+      slashDismissedAt = slash.query.start;
+      closeSlashMenu();
+      return true;
+    default:
+      return false;
+  }
+}
+
+editor.setAttribute('aria-haspopup', 'listbox');
+editor.setAttribute('aria-expanded', 'false');
+editor.setAttribute('aria-controls', 'slash-menu');
+editor.addEventListener('input', updateSlashMenu);
+editor.addEventListener('click', updateSlashMenu);
+editor.addEventListener('keyup', (event) => {
+  if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+    updateSlashMenu();
+  }
+});
+editor.addEventListener('blur', closeSlashMenu);
+editor.addEventListener('scroll', positionSlashMenu, { passive: true });
+window.addEventListener('resize', positionSlashMenu);
+
 // After Escape, the next Tab moves focus out of the editor instead of
 // indenting, so keyboard users are never trapped in the textarea.
 let tabReleased = false;
 
 editor.addEventListener('keydown', (event) => {
   if (event.isComposing) return;
+
+  if (handleSlashKey(event)) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
 
   const { value, selectionStart: start, selectionEnd: end } = editor;
   const mod = event.ctrlKey || event.metaKey;
