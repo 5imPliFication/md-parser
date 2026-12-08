@@ -29,6 +29,8 @@
 - `src/lib/files.ts` decides which files can be opened (extension list, `text/*`, size limit, NUL-byte binary check). Both the Open button and drag-and-drop go through `openFile()` in `src/main.ts`.
 - `src/lib/stats.ts` provides line counting and the approximate UTF-8 size used by the editor footer.
 - `src/lib/export.ts` builds the standalone HTML and Word `.doc` documents. Escape any user-derived value (title) before interpolating it into HTML.
+- Font size is `html[data-font-size]` → `--font-scale`, which multiplies the editor, gutter, preview and code block sizes on screen only; `@media print` resets it to 1 and exports carry no scale.
+- The header brand (`#outline-toggle`) is the outline toggle; there is no separate Outline button.
 - `src/styles/main.css` contains app theme and Markdown preview styles, including syntax token colors. The theme and layout are applied pre-paint by an inline script in `index.html`; keep those variable names in sync.
 - PDF output comes from the `@media print` block in `main.css`: it shows only `#preview`, forces light theme tokens regardless of the app theme, and sets page-break rules. Keep its token overrides in sync with `:root` when adding theme variables.
 
@@ -36,7 +38,7 @@
 
 - `md-parser-draft` — Markdown source.
 - `md-parser-theme` — `system` / `light` / `dark`; missing or unknown means `system`. Only written when the user picks a theme.
-- `md-parser-settings` — JSON `{ syncScroll: boolean, layout: "writing" | "split" | "cinematic", wrap: boolean, outline: boolean, breaks: boolean }`. Missing fields fall back to defaults (`wrap` and `breaks` default to `true`; line numbers only show when it is `false`). The pre-paint script in `index.html` reads `layout`, `wrap` and `outline` (the outline drawer always starts closed below 900px).
+- `md-parser-settings` — JSON `{ syncScroll: boolean, layout: "writing" | "split" | "cinematic", wrap: boolean, outline: boolean, breaks: boolean, fontSize: "s" | "m" | "l" | "xl" }`. Missing fields fall back to defaults (`wrap` and `breaks` default to `true`; line numbers only show when it is `false`; `fontSize` defaults to `m`). The pre-paint script in `index.html` reads `layout`, `wrap`, `fontSize` and `outline` (the outline drawer always starts closed below 900px).
 
 ## Conventions
 

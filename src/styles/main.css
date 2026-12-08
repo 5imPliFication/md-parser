@@ -140,11 +140,40 @@ a {
 }
 
 .brand {
+  appearance: none;
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  height: 34px;
+  margin-left: -6px;
+  padding: 0 8px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
   color: var(--ink);
+  font: inherit;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.brand:hover {
+  border-color: var(--line-strong);
+}
+
+.brand-chevron {
+  width: 10px;
+  height: 10px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.brand:hover .brand-chevron,
+.brand[aria-expanded="true"] .brand-chevron {
+  color: var(--accent);
+}
+
+.brand[aria-expanded="true"] .brand-chevron {
+  transform: rotate(180deg);
 }
 
 .brand-mark {
@@ -570,6 +599,24 @@ html[data-outline="on"] .workspace > .outline-sidebar {
   color: var(--ink-strong);
 }
 
+/* Reading/writing font size (Settings → Font size). Exports and print keep
+   fixed sizes; only the on-screen editor and preview scale. */
+html {
+  --font-scale: 1;
+}
+
+html[data-font-size="s"] {
+  --font-scale: 0.88;
+}
+
+html[data-font-size="l"] {
+  --font-scale: 1.15;
+}
+
+html[data-font-size="xl"] {
+  --font-scale: 1.32;
+}
+
 html[data-layout="writing"] .preview-pane,
 html[data-layout="cinematic"] .editor-pane {
   display: none;
@@ -669,7 +716,7 @@ html[data-layout="cinematic"] .preview-pane {
   background: var(--bg);
   color: var(--faint);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   line-height: 1.65;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -691,7 +738,7 @@ html[data-layout="cinematic"] .preview-pane {
   background: transparent;
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   line-height: 1.65;
   tab-size: 2;
   white-space: pre;
@@ -795,7 +842,7 @@ html[data-wrap="on"] .line-numbers {
 
 .markdown-body {
   padding: clamp(24px, 3.5vw, 46px) clamp(20px, 4vw, 56px) 64px;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   line-height: 1.7;
 }
 
@@ -819,18 +866,18 @@ html[data-wrap="on"] .line-numbers {
   margin-top: 0;
   padding-bottom: 0.35em;
   border-bottom: 1px solid var(--line);
-  font-size: clamp(1.7rem, 2.4vw, 2.05rem);
+  font-size: calc(clamp(1.7rem, 2.4vw, 2.05rem) * var(--font-scale));
   letter-spacing: -0.04em;
 }
 
 .markdown-body h2 {
   padding-bottom: 0.26em;
   border-bottom: 1px solid var(--line);
-  font-size: 1.4rem;
+  font-size: calc(1.4rem * var(--font-scale));
 }
 
 .markdown-body h3 {
-  font-size: 1.16rem;
+  font-size: calc(1.16rem * var(--font-scale));
 }
 
 .markdown-body h4,
@@ -919,7 +966,7 @@ html[data-wrap="on"] .line-numbers {
   background: var(--code-bg);
   color: var(--code-ink);
   overflow: auto;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   line-height: 1.6;
 }
 
@@ -1368,6 +1415,11 @@ html[data-wrap="on"] .line-numbers {
 }
 
 @media print {
+  /* PDF output ignores the on-screen font size setting. */
+  html[data-font-size] {
+    --font-scale: 1;
+  }
+
   /* Printed output is always a light document, whatever the app theme. */
   html,
   html[data-theme="dark"] {
