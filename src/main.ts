@@ -12,7 +12,17 @@ import { countLines, estimateSize } from './lib/stats';
 import { registerSW } from 'virtual:pwa-register';
 import { SAMPLE_MARKDOWN } from './data/sample';
 import type { Edit } from './lib/editing';
-import { continueList, indent, outdent, setTaskChecked, toggleWrap } from './lib/editing';
+import {
+  codeKey,
+  proseKey,
+  codeNewline,
+  continueList,
+  deletePair,
+  indent,
+  outdent,
+  setTaskChecked,
+  toggleWrap,
+} from './lib/editing';
 import type { SlashCommand, SlashQuery } from './lib/slash';
 import { applySlashCommand, filterCommands, findSlashQuery } from './lib/slash';
 import { FILE_ACCEPT, checkFile, looksBinary } from './lib/files';
@@ -25,6 +35,9 @@ type View = 'preview' | 'html';
 type Layout = 'writing' | 'split' | 'cinematic';
 type Theme = 'light' | 'dark';
 type ThemeChoice = Theme | 'system';
+type FontSize = 's' | 'm' | 'l' | 'xl';
+
+const FONT_SIZES: readonly FontSize[] = ['s', 'm', 'l', 'xl'];
 
 interface Settings {
   syncScroll: boolean;
@@ -32,6 +45,7 @@ interface Settings {
   wrap: boolean;
   outline: boolean;
   breaks: boolean;
+  fontSize: FontSize;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -40,6 +54,7 @@ const DEFAULT_SETTINGS: Settings = {
   wrap: true,
   outline: false,
   breaks: true,
+  fontSize: 'm',
 };
 
 function required<T extends Element>(selector: string): T {
@@ -87,6 +102,9 @@ const wrapToggle = required<HTMLInputElement>('#wrap-lines');
 const breaksToggle = required<HTMLInputElement>('#line-breaks');
 const themeButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'),
+);
+const fontSizeButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-font-size]'),
 );
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 const layoutInputs = Array.from(
@@ -137,6 +155,9 @@ function loadSettings(): Settings {
       wrap: parsed.wrap !== false,
       outline: parsed.outline === true,
       breaks: parsed.breaks !== false,
+      fontSize: FONT_SIZES.includes(parsed.fontSize as FontSize)
+        ? (parsed.fontSize as FontSize)
+        : 'm',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -150,6 +171,7 @@ function saveSettings(): void {
 function applySettings(persist = true): void {
   document.documentElement.dataset.layout = settings.layout;
   document.documentElement.dataset.wrap = settings.wrap ? 'on' : 'off';
+  document.documentElement.dataset.fontSize = settings.fontSize;
   document.documentElement.dataset.outline = settings.outline ? 'on' : 'off';
   outlineToggle.setAttribute('aria-expanded', String(settings.outline));
   editor.wrap = settings.wrap ? 'soft' : 'off';
@@ -159,6 +181,12 @@ function applySettings(persist = true): void {
 
   for (const input of layoutInputs) {
     input.checked = input.value === settings.layout;
+  }
+
+  for (const button of fontSizeButtons) {
+    const active = button.dataset.fontSize === settings.fontSize;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
   }
 
   scrollLock = null;
@@ -1083,6 +1111,17 @@ for (const input of layoutInputs) {
   });
 }
 
+for (const button of fontSizeButtons) {
+  button.addEventListener('click', () => {
+    const size = button.dataset.fontSize as FontSize;
+    if (size === settings.fontSize) return;
+    settings.fontSize = size;
+    applySettings();
+    updateLineNumbers();
+    toast(`Font size ${size.toUpperCase()}`);
+  });
+}
+
 for (const button of themeButtons) {
   button.addEventListener('click', () => {
     applyTheme(button.dataset.themeChoice as ThemeChoice, true);
@@ -1336,7 +1375,10 @@ editor.addEventListener('keydown', (event) => {
     edit = event.shiftKey ? outdent(value, start, end) : indent(value, start, end);
     handled = true;
   } else if (event.key === 'Enter' && !mod && !event.shiftKey && !event.altKey) {
-    edit = continueList(value, start, end);
+    edit = continueList(value, start, end) ?? codeNewline(value, start, end);
+    handled = edit !== null;
+  } else if (event.key === 'Backspace' && !mod && !event.shiftKey && !event.altKey) {
+    edit = deletePair(value, start, end);
     handled = edit !== null;
   } else if (mod && !event.altKey && !event.shiftKey) {
     const key = event.key.toLowerCase();
@@ -1344,6 +1386,12 @@ editor.addEventListener('keydown', (event) => {
       edit = toggleWrap(value, start, end, key === 'b' ? '**' : '*');
       handled = true;
     }
+  } else if (mod && !event.altKey && event.shiftKey && event.key.toLowerCase() === 'x') {
+    edit = toggleWrap(value, start, end, '~~');
+    handled = true;
+  } else if (!mod && !event.altKey && event.key.length === 1) {
+    edit = codeKey(value, start, end, event.key) ?? proseKey(value, start, end, event.key);
+    handled = edit !== null;
   }
 
   tabReleased = false;
@@ -1507,6 +1555,7 @@ window.addEventListener('storage', (event) => {
     const breaksBefore = settings.breaks;
     settings = loadSettings();
     applySettings(false);
+    updateLineNumbers();
     if (settings.breaks !== breaksBefore) render(editor.value);
   }
 

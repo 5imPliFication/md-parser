@@ -29,20 +29,66 @@ function loadKatex(): Promise<Katex> {
 }
 
 function loadMermaid(): Promise<Mermaid> {
-  mermaidLoading ??= import('mermaid').then(({ default: instance }) => {
-    instance.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: 'default',
-      // SVG text labels instead of <foreignObject> HTML, so the output can
-      // go through DOMPurify's SVG profile intact.
-      htmlLabels: false,
-      flowchart: { htmlLabels: false },
-      fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-    });
-    return instance;
-  });
+  mermaidLoading ??= import('mermaid').then(({ default: instance }) => instance);
   return mermaidLoading;
+}
+
+type DiagramTheme = 'light' | 'dark';
+const DIAGRAM_THEMES: readonly DiagramTheme[] = ['light', 'dark'];
+const DIAGRAM_FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+// Mermaid's `base` theme derives every other colour from these, so diagrams
+// share the app palette (main.css :root / dark tokens). Hex only: Mermaid
+// computes shades from them.
+const DIAGRAM_PALETTES: Record<DiagramTheme, Record<string, string | boolean>> = {
+  light: {
+    darkMode: false,
+    background: '#ffffff',
+    primaryColor: '#e8f1ff',
+    primaryBorderColor: '#2d81ff',
+    primaryTextColor: '#101014',
+    secondaryColor: '#f2f1ee',
+    secondaryBorderColor: '#8a8a90',
+    tertiaryColor: '#faf9f7',
+    tertiaryBorderColor: '#b8b8bc',
+    lineColor: '#55555c',
+    textColor: '#101014',
+    noteBkgColor: '#fff6d6',
+    noteTextColor: '#101014',
+    noteBorderColor: '#c9a93a',
+    fontFamily: DIAGRAM_FONT,
+  },
+  dark: {
+    darkMode: true,
+    background: '#161619',
+    primaryColor: '#1a2638',
+    primaryBorderColor: '#6aa5ff',
+    primaryTextColor: '#f2f1ee',
+    secondaryColor: '#24242a',
+    secondaryBorderColor: '#7a7a82',
+    tertiaryColor: '#1d1d22',
+    tertiaryBorderColor: '#55555c',
+    lineColor: '#a8a8b0',
+    textColor: '#f2f1ee',
+    noteBkgColor: '#3a3320',
+    noteTextColor: '#f2f1ee',
+    noteBorderColor: '#a8903a',
+    fontFamily: DIAGRAM_FONT,
+  },
+};
+
+function configureMermaid(lib: Mermaid, theme: DiagramTheme): void {
+  lib.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: 'base',
+    themeVariables: DIAGRAM_PALETTES[theme],
+    // SVG text labels instead of <foreignObject> HTML, so the output can
+    // go through DOMPurify's SVG profile intact.
+    htmlLabels: false,
+    flowchart: { htmlLabels: false },
+    fontFamily: DIAGRAM_FONT,
+  });
 }
 
 const KATEX_BASE: KatexOptions = { throwOnError: false, strict: 'ignore', trust: false };
@@ -62,8 +108,10 @@ function renderMathElement(lib: Katex, element: HTMLElement): void {
   element.dataset.rendered = 'true';
 }
 
-// Diagram results by source text: sanitized SVG, or an error message.
-type DiagramResult = { svg: string } | { error: string };
+// Diagram results by source text: sanitized SVG per theme, or an error. Both
+// themes are rendered so switching theme (or printing, always light) needs
+// no re-render; CSS shows the one matching html[data-theme].
+type DiagramResult = { svg: Record<DiagramTheme, string> } | { error: string };
 const diagramCache = new Map<string, DiagramResult>();
 const DIAGRAM_CACHE_LIMIT = 50;
 let diagramCounter = 0;
@@ -80,19 +128,18 @@ async function renderDiagram(source: string): Promise<DiagramResult> {
   if (cached) return cached;
 
   const lib = await loadMermaid();
-  const id = `md-diagram-${++diagramCounter}`;
   let result: DiagramResult;
 
   try {
-    const { svg } = await lib.render(id, source);
-    result = { svg: sanitizeSvg(svg) };
+    const svg = {} as Record<DiagramTheme, string>;
+    for (const theme of DIAGRAM_THEMES) {
+      configureMermaid(lib, theme);
+      svg[theme] = sanitizeSvg(await renderWithCleanup(lib, source));
+    }
+    result = { svg };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     result = { error: message.split('\n').slice(0, 6).join('\n') };
-  } finally {
-    // Mermaid leaves a scratch node behind when rendering fails.
-    document.getElementById(`d${id}`)?.remove();
-    document.getElementById(id)?.remove();
   }
 
   if (diagramCache.size >= DIAGRAM_CACHE_LIMIT) {
@@ -101,6 +148,17 @@ async function renderDiagram(source: string): Promise<DiagramResult> {
   }
   diagramCache.set(source, result);
   return result;
+}
+
+async function renderWithCleanup(lib: Mermaid, source: string): Promise<string> {
+  const id = `md-diagram-${++diagramCounter}`;
+  try {
+    return (await lib.render(id, source)).svg;
+  } finally {
+    // Mermaid leaves a scratch node behind when rendering fails.
+    document.getElementById(`d${id}`)?.remove();
+    document.getElementById(id)?.remove();
+  }
 }
 
 function diagramSourceOf(element: Element): string {
@@ -112,7 +170,9 @@ function applyDiagram(element: HTMLElement, result: DiagramResult): void {
   element.dataset.rendered = 'true';
 
   if ('svg' in result) {
-    element.innerHTML = result.svg;
+    element.innerHTML = DIAGRAM_THEMES.map(
+      (theme) => `<div class="diagram-${theme}">${result.svg[theme]}</div>`,
+    ).join('');
     element.removeAttribute('data-error');
     return;
   }
@@ -203,7 +263,8 @@ export async function finalizeHtml(html: string): Promise<string> {
     const source = diagramSourceOf(element);
     const result = await renderDiagram(source);
     if ('svg' in result) {
-      element.innerHTML = result.svg;
+      // Exports are light documents.
+      element.innerHTML = result.svg.light;
     }
     // On error, keep the escaped source block as-is.
   }

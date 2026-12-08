@@ -32,6 +32,10 @@
             ? settings.layout
             : 'split';
           document.documentElement.dataset.wrap = settings.wrap === false ? 'off' : 'on';
+          const fontSizes = ['s', 'm', 'l', 'xl'];
+          document.documentElement.dataset.fontSize = fontSizes.includes(settings.fontSize)
+            ? settings.fontSize
+            : 'm';
           // On narrow screens the outline is a drawer; never open it on load.
           const narrow = window.matchMedia('(max-width: 900px)').matches;
           document.documentElement.dataset.outline =
@@ -40,6 +44,7 @@
           document.documentElement.dataset.theme = 'light';
           document.documentElement.dataset.layout = 'split';
           document.documentElement.dataset.wrap = 'on';
+          document.documentElement.dataset.fontSize = 'm';
           document.documentElement.dataset.outline = 'off';
         }
       })();
@@ -47,21 +52,22 @@
   </head>
   <body>
     <header class="app-header">
-      <a class="brand" href="/" aria-label="md-parser home">
-        <span class="brand-mark" aria-hidden="true">
-          <img src="/favicon.svg"/>
-        </span>
-        <span class="brand-name">md-parser</span>
-      </a>
       <button
         id="outline-toggle"
-        class="button button-quiet outline-toggle"
+        class="brand outline-toggle"
         type="button"
         aria-expanded="false"
         aria-controls="outline-sidebar"
+        aria-label="md-parser: toggle outline"
         title="Toggle outline"
       >
-        Outline
+        <span class="brand-mark" aria-hidden="true">
+          <img src="/favicon.svg" alt="" />
+        </span>
+        <span class="brand-name">md-parser</span>
+        <svg class="brand-chevron" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+        </svg>
       </button>
       <p class="tagline">Markdown, parsed locally.</p>
 
@@ -169,6 +175,24 @@
             </div>
 
             <div class="setting-group">
+              <p class="setting-heading">Font size</p>
+              <div class="segmented" role="group" aria-label="Font size">
+                <button class="segment" type="button" data-font-size="s" aria-pressed="false">
+                  S
+                </button>
+                <button class="segment" type="button" data-font-size="m" aria-pressed="false">
+                  M
+                </button>
+                <button class="segment" type="button" data-font-size="l" aria-pressed="false">
+                  L
+                </button>
+                <button class="segment" type="button" data-font-size="xl" aria-pressed="false">
+                  XL
+                </button>
+              </div>
+            </div>
+
+            <div class="setting-group">
               <p class="setting-heading">Theme</p>
               <div class="segmented" role="group" aria-label="Theme">
                 <button class="segment" type="button" data-theme-choice="system" aria-pressed="false">
@@ -211,9 +235,10 @@
         </div>
         <label class="sr-only" for="editor">Markdown source</label>
         <p id="editor-help" class="sr-only">
-          Type / to insert a heading, table, code block or other element. Tab indents and
+          Type / to insert a heading, table, code block or other element.
+          Backticks and asterisks close automatically, as do brackets and quotes inside code blocks. Tab indents and
           Shift+Tab outdents. Press Escape, then Tab, to move focus out of the
-          editor. Ctrl+B bold, Ctrl+I italic, Ctrl+S downloads the Markdown file.
+          editor. Ctrl+B bold, Ctrl+I italic, Ctrl+Shift+X strikethrough, Ctrl+S downloads the Markdown file.
         </p>
         <div class="editor-shell">
           <div id="line-numbers" class="line-numbers" aria-hidden="true">1</div>
