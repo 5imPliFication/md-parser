@@ -225,3 +225,119 @@ export function setTaskChecked(
     selectionEnd: at + 1,
   };
 }
+
+// Code-editor behaviour inside fenced code blocks: auto-closing brackets and
+// quotes, typing over a closer, deleting an empty pair, and smart Enter.
+// Backticks are left alone so typing a closing ``` fence still works.
+const PAIRS: Readonly<Record<string, string>> = {
+  '(': ')',
+  '[': ']',
+  '{': '}',
+  '"': '"',
+  "'": "'",
+};
+const CLOSERS = new Set([')', ']', '}', '"', "'"]);
+const WORD = /[\p{L}\p{N}_]/u;
+
+/** True when `index` sits inside a fenced code block's body. */
+function inCode(value: string, index: number): boolean {
+  return insideFence(value, lineStartAt(value, index));
+}
+
+/**
+ * A printable key typed inside fenced code. Returns null to let the key
+ * insert normally.
+ */
+export function codeKey(
+  value: string,
+  selStart: number,
+  selEnd: number,
+  key: string,
+): Edit | null {
+  if (!inCode(value, selStart)) return null;
+  const next = value[selEnd] ?? '';
+  const prev = value[selStart - 1] ?? '';
+  const quote = key === '"' || key === "'";
+
+  // Typing a closer right before the same closer steps over it.
+  if (selStart === selEnd && CLOSERS.has(key) && next === key) {
+    return { start: selStart, end: selEnd, text: '', selectionStart: selStart + 1, selectionEnd: selStart + 1 };
+  }
+
+  const close = PAIRS[key];
+  if (close === undefined) return null;
+
+  // With a selection, wrap it and keep it selected.
+  if (selStart !== selEnd) {
+    const inner = value.slice(selStart, selEnd);
+    return {
+      start: selStart,
+      end: selEnd,
+      text: key + inner + close,
+      selectionStart: selStart + 1,
+      selectionEnd: selEnd + 1,
+    };
+  }
+
+  // Only auto-close before whitespace, a closer or punctuation-free end, and
+  // never a quote right after a word character (don't, it's).
+  if (next !== '' && !/\s/.test(next) && !CLOSERS.has(next) && next !== ',' && next !== ';') {
+    return null;
+  }
+  if (quote && (WORD.test(prev) || prev === key)) return null;
+
+  return {
+    start: selStart,
+    end: selEnd,
+    text: key + close,
+    selectionStart: selStart + 1,
+    selectionEnd: selStart + 1,
+  };
+}
+
+/** Backspace between an empty pair inside fenced code removes both halves. */
+export function deletePair(value: string, selStart: number, selEnd: number): Edit | null {
+  if (selStart !== selEnd || selStart === 0 || !inCode(value, selStart)) return null;
+  const open = value[selStart - 1] ?? '';
+  if (PAIRS[open] === undefined || value[selStart] !== PAIRS[open]) return null;
+  return {
+    start: selStart - 1,
+    end: selStart + 1,
+    text: '',
+    selectionStart: selStart - 1,
+    selectionEnd: selStart - 1,
+  };
+}
+
+/**
+ * Enter inside fenced code keeps the line's indentation; between a bracket
+ * pair it opens an indented line and moves the closer below.
+ */
+export function codeNewline(value: string, selStart: number, selEnd: number): Edit | null {
+  if (!inCode(value, selStart)) return null;
+  const lineStart = lineStartAt(value, selStart);
+  const indentation = /^[ \t]*/.exec(value.slice(lineStart, selStart))?.[0] ?? '';
+  const open = value[selStart - 1] ?? '';
+  const between = '([{'.includes(open) && open !== '' && value[selEnd] === PAIRS[open];
+
+  if (between) {
+    const inner = `\n${indentation}${INDENT}`;
+    return {
+      start: selStart,
+      end: selEnd,
+      text: `${inner}\n${indentation}`,
+      selectionStart: selStart + inner.length,
+      selectionEnd: selStart + inner.length,
+    };
+  }
+
+  const extra = '([{'.includes(open) && open !== '' ? INDENT : '';
+  const text = `\n${indentation}${extra}`;
+  return {
+    start: selStart,
+    end: selEnd,
+    text,
+    selectionStart: selStart + text.length,
+    selectionEnd: selStart + text.length,
+  };
+}

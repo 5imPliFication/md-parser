@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Edit } from './editing';
 import {
+  codeKey,
+  codeNewline,
   continueList,
+  deletePair,
   findTaskMarkers,
   indent,
   outdent,
@@ -102,6 +105,73 @@ describe('toggleWrap', () => {
 
   it('unwraps an already wrapped selection', () => {
     expect(run(toggleWrap, 'a **[bold]** c', '**')).toBe('a [bold] c');
+  });
+});
+
+describe('strikethrough', () => {
+  it('wraps and unwraps with ~~', () => {
+    expect(run(toggleWrap, 'a [gone] c', '~~')).toBe('a ~~[gone]~~ c');
+    expect(run(toggleWrap, 'a ~~[gone]~~ c', '~~')).toBe('a [gone] c');
+  });
+});
+
+const code = (body: string) => '```js\n' + body + '\n```';
+
+describe('codeKey', () => {
+  it('auto-closes brackets and quotes inside fenced code', () => {
+    expect(run(codeKey, code('f|'), '(')).toBe(code('f(|)'));
+    expect(run(codeKey, code('x = |'), '{')).toBe(code('x = {|}'));
+    expect(run(codeKey, code('s = |'), '"')).toBe(code('s = "|"'));
+  });
+
+  it('does nothing outside fenced code', () => {
+    expect(run(codeKey, 'text |', '(')).toBe('NULL');
+  });
+
+  it('types over a matching closer', () => {
+    expect(run(codeKey, code('f(|)'), ')')).toBe(code('f()|'));
+    expect(run(codeKey, code('"a|"'), '"')).toBe(code('"a"|'));
+  });
+
+  it('does not pair before a word or a quote after a word', () => {
+    expect(run(codeKey, code('|foo'), '(')).toBe('NULL');
+    expect(run(codeKey, code("don|"), "'")).toBe('NULL');
+  });
+
+  it('wraps a selection', () => {
+    const value = code('a + b');
+    const s = value.indexOf('a + b');
+    const edit = codeKey(value, s, s + 5, '(');
+    expect(edit?.text).toBe('(a + b)');
+  });
+
+  it('leaves backticks alone so fences can close', () => {
+    expect(run(codeKey, code('|'), '`')).toBe('NULL');
+  });
+});
+
+describe('deletePair', () => {
+  it('removes an empty pair', () => {
+    expect(run(deletePair, code('f(|)'))).toBe(code('f|'));
+  });
+
+  it('ignores non-empty pairs and plain text', () => {
+    expect(run(deletePair, code('f(a|)'))).toBe('NULL');
+    expect(run(deletePair, 'f(|)')).toBe('NULL');
+  });
+});
+
+describe('codeNewline', () => {
+  it('keeps indentation', () => {
+    expect(run(codeNewline, code('    foo();|'))).toBe(code('    foo();\n    |'));
+  });
+
+  it('expands a bracket pair onto its own lines', () => {
+    expect(run(codeNewline, code('  if (x) {|}'))).toBe(code('  if (x) {\n    |\n  }'));
+  });
+
+  it('does nothing outside fenced code', () => {
+    expect(run(codeNewline, 'text|')).toBe('NULL');
   });
 });
 

@@ -65,6 +65,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   cmd('image', 'Image', '![](src)', ['img', 'picture', 'photo'], false, '![', 'alt text', '](https://)'),
   cmd('bold', 'Bold', '**', ['strong'], false, '**', 'bold', '**'),
   cmd('italic', 'Italic', '*', ['emphasis', 'em'], false, '*', 'italic', '*'),
+  cmd('strike', 'Strikethrough', '~~', ['strikethrough', 'del', 'delete', 'cross'], false, '~~', 'text', '~~'),
   cmd('inline-code', 'Inline code', '`', ['monospace'], false, '`', 'code', '`'),
   cmd('inline-math', 'Inline math', '$', ['latex', 'equation'], false, '$', 'x^2', '$'),
 ];
