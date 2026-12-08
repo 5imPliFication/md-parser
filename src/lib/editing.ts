@@ -295,11 +295,15 @@ export function codeKey(
   };
 }
 
-/** Backspace between an empty pair inside fenced code removes both halves. */
+/**
+ * Backspace between an empty pair removes both halves: brackets and quotes
+ * inside fenced code, `` ` `` and `*` in prose.
+ */
 export function deletePair(value: string, selStart: number, selEnd: number): Edit | null {
-  if (selStart !== selEnd || selStart === 0 || !inCode(value, selStart)) return null;
+  if (selStart !== selEnd || selStart === 0) return null;
   const open = value[selStart - 1] ?? '';
-  if (PAIRS[open] === undefined || value[selStart] !== PAIRS[open]) return null;
+  const pairs = inCode(value, selStart) ? PAIRS : PROSE_PAIRS;
+  if (pairs[open] === undefined || value[selStart] !== pairs[open]) return null;
   return {
     start: selStart - 1,
     end: selStart + 1,
@@ -307,6 +311,83 @@ export function deletePair(value: string, selStart: number, selEnd: number): Edi
     selectionStart: selStart - 1,
     selectionEnd: selStart - 1,
   };
+}
+
+const PROSE_PAIRS: Readonly<Record<string, string>> = { '`': '`', '*': '*' };
+
+/**
+ * `` ` `` and `*` typed outside fenced code: auto-pair, type over the closer,
+ * and grow an empty pair (`*|*` → `**|**`) for bold and double-backtick code.
+ * Line-start cases stay Markdown-friendly: `* ` becomes a list item, and a
+ * third marker (```` ``` ````, `***`) becomes a bare fence or rule.
+ * Returns null to let the key insert normally.
+ */
+export function proseKey(
+  value: string,
+  selStart: number,
+  selEnd: number,
+  key: string,
+): Edit | null {
+  if (inCode(value, selStart)) return null;
+  const lineStart = lineStartAt(value, selStart);
+  const before = value.slice(lineStart, selStart);
+  const after = value.slice(selEnd, lineEndAt(value, selEnd));
+  const caret = (start: number, end: number, text: string, at: number): Edit => ({
+    start,
+    end,
+    text,
+    selectionStart: at,
+    selectionEnd: at,
+  });
+
+  // Space in `*|*` at line start: the user is starting a bullet.
+  if (key === ' ' && selStart === selEnd && /^\s*\*$/.test(before) && after.startsWith('*')) {
+    return caret(selStart, selStart + 1, ' ', selStart + 1);
+  }
+
+  const close = PROSE_PAIRS[key];
+  if (close === undefined) return null;
+
+  if (selStart !== selEnd) {
+    return {
+      start: selStart,
+      end: selEnd,
+      text: key + value.slice(selStart, selEnd) + key,
+      selectionStart: selStart + 1,
+      selectionEnd: selEnd + 1,
+    };
+  }
+
+  const prev = value[selStart - 1] ?? '';
+  const next = value[selStart] ?? '';
+  const run = (/(\*+|`+)$/.exec(before)?.[0] ?? '');
+  // An empty pair's opener follows a space/punctuation, unlike a closer
+  // being typed (`**bold*|*`).
+  const beforeRun = before[before.length - run.length - 1] ?? '';
+  const emptyPair =
+    prev === key &&
+    next === key &&
+    after.startsWith(key.repeat(run.length)) &&
+    !WORD.test(beforeRun);
+
+  if (emptyPair) {
+    // ``|`` + ` at line start → ```| (a fence); **|** + * → ***| (a rule).
+    if (run.length === 2 && before.trim() === key.repeat(2) && after === key.repeat(2)) {
+      return caret(selStart, selStart + 2, key, selStart + 1);
+    }
+    if (run.length >= 2) return null;
+    return caret(selStart, selStart, key + key, selStart + 1);
+  }
+
+  // Step over a closer.
+  if (next === key) return caret(selStart, selStart, '', selStart + 1);
+
+  // Pair only before whitespace, punctuation or end of line, and never right
+  // after a word character (2*3, snake_case*).
+  if (next !== '' && !/[\s.,;:!?)\]]/.test(next)) return null;
+  if (WORD.test(prev) || prev === '\\') return null;
+
+  return caret(selStart, selStart, key + close, selStart + 1);
 }
 
 /**

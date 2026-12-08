@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Edit } from './editing';
 import {
   codeKey,
+  proseKey,
   codeNewline,
   continueList,
   deletePair,
@@ -150,7 +151,54 @@ describe('codeKey', () => {
   });
 });
 
+describe('proseKey', () => {
+  it('pairs backticks and asterisks', () => {
+    expect(run(proseKey, 'say |', '`')).toBe('say `|`');
+    expect(run(proseKey, 'say |', '*')).toBe('say *|*');
+  });
+
+  it('grows an empty pair for bold and double backticks', () => {
+    expect(run(proseKey, 'a *|*', '*')).toBe('a **|**');
+    expect(run(proseKey, 'a `|`', '`')).toBe('a ``|``');
+  });
+
+  it('types over closers, including after bold text', () => {
+    expect(run(proseKey, 'a `code|`', '`')).toBe('a `code`|');
+    expect(run(proseKey, '**bold|**', '*')).toBe('**bold*|*');
+    expect(run(proseKey, '**bold*|*', '*')).toBe('**bold**|');
+  });
+
+  it('turns `* ` at line start into a list item', () => {
+    expect(run(proseKey, '*|*', ' ')).toBe('* |');
+    expect(run(proseKey, 'a *|*', ' ')).toBe('NULL');
+  });
+
+  it('turns a third marker at line start into a fence or rule', () => {
+    expect(run(proseKey, '``|``', '`')).toBe('```|');
+    expect(run(proseKey, '**|**', '*')).toBe('***|');
+  });
+
+  it('does not pair after a word, a backslash, or before a word', () => {
+    expect(run(proseKey, '2|', '*')).toBe('NULL');
+    expect(run(proseKey, '\\|', '*')).toBe('NULL');
+    expect(run(proseKey, '|word', '`')).toBe('NULL');
+  });
+
+  it('wraps a selection', () => {
+    expect(run(proseKey, 'a [word] b', '*')).toBe('a *[word]* b');
+  });
+
+  it('leaves fenced code to codeKey', () => {
+    expect(run(proseKey, code('x|'), '*')).toBe('NULL');
+  });
+});
+
 describe('deletePair', () => {
+  it('removes an empty prose pair', () => {
+    expect(run(deletePair, 'a **|**')).toBe('a *|*');
+    expect(run(deletePair, 'a `|`')).toBe('a |');
+  });
+
   it('removes an empty pair', () => {
     expect(run(deletePair, code('f(|)'))).toBe(code('f|'));
   });

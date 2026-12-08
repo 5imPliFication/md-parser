@@ -1106,8 +1106,9 @@ html[data-wrap="on"] .line-numbers {
   text-align: center;
 }
 
-/* Diagrams (Mermaid) sit on a light card in both themes: Mermaid bakes its
-   colours into the SVG, and this keeps print/export output identical. */
+/* Diagrams (Mermaid) are rendered once per theme with the app palette
+   (enhance.ts); CSS shows the one matching the theme. Print and exports
+   always use the light version. */
 .markdown-body .mermaid-diagram {
   margin: 1.5em 0;
 }
@@ -1118,6 +1119,19 @@ html[data-wrap="on"] .line-numbers {
   background: #ffffff;
   overflow-x: auto;
   text-align: center;
+}
+
+html[data-theme="dark"] .markdown-body .mermaid-diagram[data-rendered]:not([data-error]) {
+  background: #161619;
+}
+
+.markdown-body .mermaid-diagram .diagram-dark,
+html[data-theme="dark"] .markdown-body .mermaid-diagram .diagram-light {
+  display: none;
+}
+
+html[data-theme="dark"] .markdown-body .mermaid-diagram .diagram-dark {
+  display: block;
 }
 
 .markdown-body .mermaid-diagram svg {
@@ -1415,6 +1429,18 @@ html[data-wrap="on"] .line-numbers {
 }
 
 @media print {
+  html[data-theme] .markdown-body .mermaid-diagram[data-rendered]:not([data-error]) {
+    background: #ffffff;
+  }
+
+  html[data-theme] .markdown-body .mermaid-diagram .diagram-light {
+    display: block;
+  }
+
+  html[data-theme] .markdown-body .mermaid-diagram .diagram-dark {
+    display: none;
+  }
+
   /* PDF output ignores the on-screen font size setting. */
   html[data-font-size] {
     --font-scale: 1;

@@ -14,6 +14,7 @@ import { SAMPLE_MARKDOWN } from './data/sample';
 import type { Edit } from './lib/editing';
 import {
   codeKey,
+  proseKey,
   codeNewline,
   continueList,
   deletePair,
@@ -1389,7 +1390,7 @@ editor.addEventListener('keydown', (event) => {
     edit = toggleWrap(value, start, end, '~~');
     handled = true;
   } else if (!mod && !event.altKey && event.key.length === 1) {
-    edit = codeKey(value, start, end, event.key);
+    edit = codeKey(value, start, end, event.key) ?? proseKey(value, start, end, event.key);
     handled = edit !== null;
   }
 
